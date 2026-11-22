@@ -1,4 +1,3 @@
-
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
@@ -220,7 +219,7 @@ class GridEnvironment:
 
         self.update_render()
 
-        plt.show()
+        plt.show(block=False)
 
 
     def update_render(self):

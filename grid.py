@@ -28,6 +28,9 @@ class GridEnvironment:
         self.hazard_configs = [set(), set()]
         self.active_hazard_config = 0
 
+        self.planned_path = []
+        self.travelled_path = [self.start]
+
     def add_obstacle(self, row, col):
         if self.in_bounds(row, col):
             if (row, col) not in (self.start, self.goal):
@@ -66,6 +69,8 @@ class GridEnvironment:
         self.step_count = 0
         self.active_hazard_config = 0
         self.episode_done = False
+        self.planned_path = []
+        self.travelled_path = [self.start]
         return self.get_state()
 
     def get_state(self):
@@ -93,6 +98,7 @@ class GridEnvironment:
 
         if self.is_valid_move(new_row, new_col):
             self.agent_pos = (new_row, new_col)
+            self.travelled_path.append(self.agent_pos)
 
         self.step_count += 1
 
@@ -192,6 +198,25 @@ class GridEnvironment:
             vmax=5
         )
 
+        # Planned A* path
+        self.planned_line, = self.ax.plot(
+            [], [],
+            color="blue",
+            linewidth=2.5,
+            linestyle="--",
+            label="Planned path"
+        )
+
+        # Path already travelled by the agent
+        self.travelled_line, = self.ax.plot(
+            [], [],
+            color="limegreen",
+            linewidth=3,
+            label="Travelled path"
+        )
+
+        self.ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1))
+
         self.ax.set_xticks(
             np.arange(-0.5, self.size, 1), minor=True
         )
@@ -223,8 +248,26 @@ class GridEnvironment:
 
 
     def update_render(self):
-        # Update grid data without creating a new figure
+        # Update the grid
         self.img.set_data(self.get_grid())
+
+        # Draw current planned path
+        if self.planned_path:
+            rows = [pos[0] for pos in self.planned_path]
+            cols = [pos[1] for pos in self.planned_path]
+
+            self.planned_line.set_data(cols, rows)
+        else:
+            self.planned_line.set_data([], [])
+
+        # Draw the path already travelled
+        if self.travelled_path:
+            rows = [pos[0] for pos in self.travelled_path]
+            cols = [pos[1] for pos in self.travelled_path]
+
+            self.travelled_line.set_data(cols, rows)
+        else:
+            self.travelled_line.set_data([], [])
 
         self.ax.set_title(
             f"Step: {self.step_count} | "

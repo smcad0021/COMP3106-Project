@@ -10,7 +10,8 @@ class QLearningAgent:
         discount_factor=0.95,
         epsilon=1.0,
         epsilon_decay=0.9995,
-        min_epsilon=0.05
+        min_epsilon=0.05,
+        seed=None,
     ):
         self.env = env
         self.alpha = learning_rate
@@ -18,6 +19,7 @@ class QLearningAgent:
         self.epsilon = epsilon
         self.epsilon_decay = epsilon_decay
         self.min_epsilon = min_epsilon
+        self.rng = np.random.default_rng(seed)
         # (row, column, hazard configuration, step % hazard_interval, action)
         self.q_table = np.zeros((env.size, env.size, 2, env.hazard_interval, 4))
 
@@ -33,31 +35,20 @@ class QLearningAgent:
 
     # Choose an action using epsilon-greedy selection
     def choose_action(self, state, training=True):
-        if training and np.random.random() < self.epsilon:
+        if training and self.rng.random() < self.epsilon:
             # Explore: choose a random action
-            return np.random.randint(4)
-
+            return int(self.rng.integers(4))
+        
         # Exploit: choose an action with the highest Q-value
         values = self.q_table[state]
-        best_actions = np.flatnonzero(values == np.max(values))
+        best_actions = np.flatnonzero(np.isclose(values, values.max()))
 
-        # Break ties randomly
-        return int(np.random.choice(best_actions))
+        return int(self.rng.choice(best_actions))
 
     def update(self, state, action, reward, next_state, done):
-
         current_q = self.q_table[state][action]
-
-        if done:
-            # Terminal states have no future reward
-            target = reward
-        else:
-            max_next_q = np.max(self.q_table[next_state])
-            target = reward + self.gamma * max_next_q
-
-        self.q_table[state][action] += (
-            self.alpha * (target - current_q)
-        )
+        target = reward if done else reward + self.gamma * np.max(self.q_table[next_state])
+        self.q_table[state][action] += self.alpha * (target - current_q)
 
     def train(self, episodes=20000, max_steps=200):
         rewards = []
@@ -69,7 +60,7 @@ class QLearningAgent:
             total_reward = 0
             reached_goal = False
 
-            for step in range(max_steps):
+            for _ in range(max_steps):
                 state = self.get_state()
 
                 # Select an action
@@ -81,10 +72,7 @@ class QLearningAgent:
                 next_state = self.get_state()
 
                 # Update Q-table
-                self.update(
-                    state, action, reward, next_state, done
-                )
-
+                self.update(state, action, reward, next_state, done)
                 total_reward += reward
 
                 if done:
@@ -95,10 +83,7 @@ class QLearningAgent:
             successes.append(int(reached_goal))
 
             # Gradually reduce exploration
-            self.epsilon = max(
-                self.min_epsilon,
-                self.epsilon * self.epsilon_decay
-            )
+            self.epsilon = max(self.min_epsilon, self.epsilon * self.epsilon_decay)
 
             if (episode + 1) % 1000 == 0:
                 recent_success = np.mean(successes[-1000:])
@@ -111,11 +96,9 @@ class QLearningAgent:
 
         return rewards, successes
 
-    # Save Q-table
     def save(self, filename="qtable.npy"):
         np.save(filename, self.q_table)
 
-    # Load Q-table
     def load(self, filename="qtable.npy"):
         loaded = np.load(filename)
 

@@ -11,7 +11,14 @@ class GridEnvironment:
     GOAL = 4
     AGENT = 5
 
+    ACTIONS = {0: (-1, 0), 1: (1, 0), 2: (0, -1), 3: (0, 1)}
+
     def __init__(self, size=10, hazard_interval=5):
+        if size < 2:
+            raise ValueError("size must be at least 2")
+        if hazard_interval < 1:
+            raise ValueError("hazard_interval must be positive")
+
         self.size = size
         self.hazard_interval = hazard_interval
         self.step_count = 0
@@ -31,25 +38,36 @@ class GridEnvironment:
         self.planned_path = []
         self.travelled_path = [self.start]
 
+        # For visualization
+        self.planned_line = None
+        self.travelled_line = None
+
+        self.fig = None
+        self.ax = None
+        self.img = None
+        self._key_connection = None
+
     def add_obstacle(self, row, col):
-        if self.in_bounds(row, col):
-            if (row, col) not in (self.start, self.goal):
-                self.obstacles.add((row, col))
+        position = (row, col)
+        if not self.in_bounds(row, col):
+            raise ValueError(f"Obstacle outside grid: {position}")
+        if position in (self.start, self.goal):
+            raise ValueError("Cannot put an obstacle at the start or goal")
+        if any(position in config for config in self.hazard_configs):
+            raise ValueError("Cannot put an obstacle on a hazard")
+        self.obstacles.add(position)
 
     def set_hazards(self, config_a, config_b):
-        def valid_cells(cells):
-            return {
-                (row, col)
-                for row, col in cells
-                if self.in_bounds(row, col)
-                and (row, col) not in self.obstacles
-                and (row, col) not in (self.start, self.goal)
-            }
-
-        self.hazard_configs = [
-            valid_cells(config_a),
-            valid_cells(config_b)
-        ]
+        configs = []
+        for config in (config_a, config_b):
+            cells = set(config)
+            for row, col in cells:
+                if not self.in_bounds(row, col):
+                    raise ValueError(f"Hazard outside grid: {(row, col)}")
+                if (row, col) in self.obstacles or (row, col) in (self.start, self.goal):
+                    raise ValueError(f"Hazard overlaps obstacle/start/goal: {(row, col)}")
+            configs.append(cells)
+        self.hazard_configs = configs
 
     def in_bounds(self, row, col):
         return 0 <= row < self.size and 0 <= col < self.size
@@ -74,96 +92,41 @@ class GridEnvironment:
         return self.get_state()
 
     def get_state(self):
-        return (
-            self.agent_pos[0],
-            self.agent_pos[1],
-            self.active_hazard_config
-        )
+        row, col = self.agent_pos
+        return row, col, self.active_hazard_config
 
     def move_agent(self, action):
+        # Attempt one action and advance time, even if the move is blocked.
+        # A hazard active at the destination blocks entry. If hazards switch on top of the agent after a move, that ends the episode with -100.
+
         if self.episode_done:
-            return self.get_state(), 0, True
+            raise RuntimeError("Episode ended; call reset() before moving again")
+        if action not in self.ACTIONS:
+            raise ValueError(f"Invalid action: {action}")
 
-        # Actions: 0=up, 1=down, 2=left, 3=right
-        directions = {
-            0: (-1, 0),
-            1: (1, 0),
-            2: (0, -1),
-            3: (0, 1)
-        }
-
-        dr, dc = directions[action]
+        dr, dc = self.ACTIONS[action]
         row, col = self.agent_pos
-        new_row, new_col = row + dr, col + dc
-
-        if self.is_valid_move(new_row, new_col):
-            self.agent_pos = (new_row, new_col)
+        next_pos = (row + dr, col + dc)
+        if self.is_valid_move(*next_pos):
+            self.agent_pos = next_pos
             self.travelled_path.append(self.agent_pos)
 
         self.step_count += 1
 
         # Switch hazard configuration periodically
         if self.step_count % self.hazard_interval == 0:
-            self.active_hazard_config = (
-                1 - self.active_hazard_config
-            )
+            self.active_hazard_config = 1 - self.active_hazard_config
 
         # Agent loses if a hazard activates on its cell
         collided = self.agent_pos in self.get_hazards()
         reached_goal = self.agent_pos == self.goal
-        done = collided or reached_goal
+        self.episode_done = collided or reached_goal
+        reward = -100 if collided else 100 if reached_goal else -1
 
-        reward = -1
-        if collided:
-            reward = -100
-        elif reached_goal:
-            reward = 100
-
-        self.episode_done = done
-        return self.get_state(), reward, done
-
-    
-    def on_key_press(self, event):
-        if event.key == "r":
-            state = self.reset()
-            self.update_render()
-            print(f"Simulation restarted: {state}")
-            return
-
-        if self.episode_done:
-            return
-        # Map arrow keys to movement actions
-        key_to_action = {
-            "up": 0,
-            "down": 1,
-            "left": 2,
-            "right": 3
-        }
-
-        if event.key in key_to_action:
-            action = key_to_action[event.key]
-
-            state, reward, done = self.move_agent(action)
-
-            print(f"Position: {self.agent_pos}")
-            print(f"Step: {self.step_count}")
-            print(f"Reward: {reward}")
-
-            # Refresh the grid visualization
-            self.update_render()
-
-            if done:
-                if self.agent_pos == self.goal:
-                    print("Goal reached!")
-                    return
-                else:
-                    print("Agent hit a hazard!")
-                    return
-
+        return self.get_state(), reward, self.episode_done
 
     def get_grid(self):
-        grid = np.zeros((self.size, self.size), dtype=int)
-
+        grid = np.full((self.size, self.size), self.EMPTY, dtype=int)
         for row, col in self.obstacles:
             grid[row, col] = self.OBSTACLE
 
@@ -176,102 +139,49 @@ class GridEnvironment:
 
         return grid
 
-    
     def render(self):
-        colors = [
-            "white",  # Empty
-            "black",  # Obstacle
-            "red",    # Hazard
-            "green",  # Start
-            "gold",   # Goal
-            "blue"    # Agent
-        ]
+        # Open the matplotlib window
+        if self.fig is not None and plt.fignum_exists(self.fig.number):
+            return self.fig
 
-        cmap = ListedColormap(colors)
-
-        self.fig, self.ax = plt.subplots()
-
-        self.img = self.ax.imshow(
-            self.get_grid(),
-            cmap=cmap,
-            vmin=0,
-            vmax=5
-        )
-
-        # Planned A* path
-        self.planned_line, = self.ax.plot(
-            [], [],
-            color="blue",
-            linewidth=2.5,
-            linestyle="--",
-            label="Planned path"
-        )
-
-        # Path already travelled by the agent
-        self.travelled_line, = self.ax.plot(
-            [], [],
-            color="limegreen",
-            linewidth=3,
-            label="Travelled path"
-        )
-
+        cmap = ListedColormap(["white", "black", "red", "green", "gold", "royalblue"])
+        self.fig, self.ax = plt.subplots(figsize=(7, 6))
+        self.img = self.ax.imshow(self.get_grid(), cmap=cmap, vmin=0, vmax=5)
+        self.ax.set_xticks(np.arange(self.size))
+        self.ax.set_yticks(np.arange(self.size))
+        self.ax.set_xticks(np.arange(-0.5, self.size, 1), minor=True)
+        self.ax.set_yticks(np.arange(-0.5, self.size, 1), minor=True)
+        self.ax.grid(which="minor", color="gray", linewidth=0.6)
+        self.ax.tick_params(which="minor", bottom=False, left=False)
+        (self.planned_line,) = self.ax.plot([], [], "b--", lw=2, label="Planned A* path")
+        (self.travelled_line,) = self.ax.plot([], [], color="limegreen", lw=2.5, label="Travelled path")
         self.ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1))
-
-        self.ax.set_xticks(
-            np.arange(-0.5, self.size, 1), minor=True
-        )
-        self.ax.set_yticks(
-            np.arange(-0.5, self.size, 1), minor=True
-        )
-
-        self.ax.grid(
-            which="minor",
-            color="gray",
-            linewidth=0.5
-        )
-
-        self.ax.tick_params(
-            which="minor",
-            bottom=False,
-            left=False
-        )
-
-        # Register the keyboard event handler
-        self.fig.canvas.mpl_connect(
-            "key_press_event",
-            self.on_key_press
-        )
+        self.fig.tight_layout()
 
         self.update_render()
 
         plt.show(block=False)
+        plt.pause(0.01)
 
+        return self.fig
 
     def update_render(self):
         # Update the grid
+        if self.fig is None or not plt.fignum_exists(self.fig.number):
+            return
         self.img.set_data(self.get_grid())
 
-        # Draw current planned path
-        if self.planned_path:
-            rows = [pos[0] for pos in self.planned_path]
-            cols = [pos[1] for pos in self.planned_path]
-
-            self.planned_line.set_data(cols, rows)
-        else:
-            self.planned_line.set_data([], [])
-
-        # Draw the path already travelled
-        if self.travelled_path:
-            rows = [pos[0] for pos in self.travelled_path]
-            cols = [pos[1] for pos in self.travelled_path]
-
-            self.travelled_line.set_data(cols, rows)
-        else:
-            self.travelled_line.set_data([], [])
-
+        for line, path in (
+            (self.planned_line, self.planned_path),
+            (self.travelled_line, self.travelled_path),
+        ):
+            if path:
+                line.set_data([p[1] for p in path], [p[0] for p in path])
+            else:
+                line.set_data([], [])
         self.ax.set_title(
-            f"Step: {self.step_count} | "
-            f"Hazard configuration: {self.active_hazard_config}"
+            f"Step: {self.step_count} | Hazard configuration: {self.active_hazard_config}"
+            + (" | Finished" if self.episode_done else "")
         )
 
         # Redraw the figure

@@ -6,6 +6,8 @@ from astar import astar, get_action
 from qlearning import QLearningAgent
 
 
+MAX_STEPS = 200
+
 def create_environment():
     env = GridEnvironment(size=10, hazard_interval=5)
 
@@ -89,66 +91,77 @@ def run_qlearning():
     if plt.fignum_exists(env.fig.number):
         plt.show(block=True)
 
-def run_astar():
+def run_astar(max_steps=MAX_STEPS, delay=0.3):
     env = create_environment()
+    env.reset()
     env.render()
 
-    max_steps = 100
+    outcome = "step limit reached"
+    replans = 0
 
-    for _ in range(max_steps):
+    # Calculate the initial path
+    path = astar(env)
+    env.planned_path = path if path is not None else []
+    env.update_render()
+
+    for step in range(max_steps):
         # Stop if the visualization window was closed
         if not plt.fignum_exists(env.fig.number):
+            outcome = "window closed"
             break
-
-        # Calculate a path using the current grid
-        path = astar(env)
 
         if path is None:
-            print("No path available!")
+            outcome = "no path available"
             break
-
-        # Store the currently planned path
-        env.planned_path = path
-
-        # Refresh the visualization
-        env.update_render()
 
         if len(path) == 1:
-            print("Goal reached!")
+            outcome = "goal reached"
             break
 
-        # Determine the next movement
-        next_pos = path[1]
-        action = get_action(env.agent_pos, next_pos)
+        # Determine the next movement and move the agent
+        action = get_action(env.agent_pos, path[1])
 
-        # Move the agent
-        state, reward, done = env.move_agent(action)
+        # Remember the hazard configuration before moving
+        previous_config = env.active_hazard_config
+        previous_pos = env.agent_pos
 
-        print(
-            f"Step {env.step_count}: "
-            f"Position {env.agent_pos}"
-        )
+        # Move agent
+        _, reward, done = env.move_agent(action)
 
-        # Refresh the visualization
-        env.update_render()
-        plt.pause(0.3)
+        # Remove the previous position from the path
+        if env.agent_pos != previous_pos:
+            path = path[1:]
 
         if done:
-            if env.agent_pos == env.goal:
-                print("Goal reached!")
-            else:
-                print("Agent hit a hazard!")
+            outcome = ("goal reached" if env.agent_pos == env.goal else "hazard collision")
+
+        # Replan only when hazards change or movement fails
+        elif (env.active_hazard_config != previous_config or env.agent_pos == previous_pos):
+            path = astar(env)
+            replans += 1
+
+            print(f"Replanning at step {env.step_count} (hazard configuration: {env.active_hazard_config})")
+
+        # Update the planned path visualization
+        env.planned_path = path if path is not None else []
+        env.update_render()
+
+        print(f"Step {step + 1}: position={env.agent_pos}, reward={reward}")
+
+        plt.pause(delay)
+
+        if done:
             break
-    else:
-        print("Maximum step count reached.")
+
+    print(f"A* result: {outcome} | moves={env.step_count} | replans={replans}")
 
     # Keep the window open after the simulation
     if plt.fignum_exists(env.fig.number):
         plt.show(block=True)
 
 def main():
-    run_qlearning()
-    # run_astar()
+    #run_qlearning()
+    run_astar()
     
 
 if __name__ == "__main__":

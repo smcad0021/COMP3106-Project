@@ -6,6 +6,7 @@ from pathlib import Path
 from grid import GridEnvironment
 from astar import astar, get_action
 from qlearning import QLearningAgent, plot_training, visualize_agent
+from experiments import run_experiments
 
 
 MAX_STEPS = 200
@@ -108,7 +109,7 @@ def run_astar(alternate=False, max_steps=MAX_STEPS, delay=0.3):
     env.update_render()
 
     for step in range(max_steps):
-        # Stop if the visualization window was closed
+        # Stop if the window was closed
         if not plt.fignum_exists(env.fig.number):
             outcome = "window closed"
             break
@@ -162,6 +163,21 @@ def run_astar(alternate=False, max_steps=MAX_STEPS, delay=0.3):
     if plt.fignum_exists(env.fig.number):
         plt.show(block=True)
 
+def run_experiment(episodes=3000, seeds=3):
+    # Run experiments.
+    output_dir = PROJECT_DIR / "experiments_output"
+    print(f"Running experiments: {episodes:,} episodes/seed, {seeds} seeds.")
+    print("Comparing baseline and alternate layouts at hazard intervals 3, 5, 10.")
+
+    run_experiments(
+        intervals=[3, 5, 10],
+        seeds=seeds,
+        episodes=episodes,
+        max_steps=MAX_STEPS,
+        output_dir=output_dir,
+    )
+    print(f"CSV results and graphs saved in: {output_dir}")
+
 def main():
     alternate=False
     while True:
@@ -169,7 +185,8 @@ def main():
         print("2. Run A* visualization")
         print("3. Train and visualize Q-learning")
         print("4. Load an existing Q-table and visualize")
-        print("5. Exit")
+        print("5. Run A* vs Q-learning experiments")
+        print("6. Exit")
         choice = input("Choose an option (1-5): ").strip()
         try:
             if choice == "1": # Switch environment
@@ -181,6 +198,8 @@ def main():
             elif choice == "4":
                 load_qlearning(alternate)
             elif choice == "5":
+                run_experiment()
+            elif choice == "6":
                 print("Exiting...")
                 break
         except KeyboardInterrupt:
@@ -189,4 +208,7 @@ def main():
     
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        print("\nGoodbye!")

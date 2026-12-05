@@ -1,2 +1,5 @@
 # Ignore Python cache directories and compiled files
 **/__pycache__/
+qtable_alternate.npy
+qtable.npy
+qlearning_training.png

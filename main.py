@@ -1,98 +1,101 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
+from pathlib import Path
+
 from grid import GridEnvironment
 from astar import astar, get_action
-from qlearning import QLearningAgent
+from qlearning import QLearningAgent, plot_training, visualize_agent
 
 
 MAX_STEPS = 200
+PROJECT_DIR = Path(__file__).resolve().parent
+QTABLE_PATH = PROJECT_DIR / "qtable.npy"
+QTABLE_PATH_ALTERNATE = PROJECT_DIR / "qtable_alternate.npy"
+TRAINING_PLOT_PATH = PROJECT_DIR / "qlearning_training.png"
 
-def create_environment():
+def create_environment(alternate=False):
     env = GridEnvironment(size=10, hazard_interval=5)
 
-    obstacles = [
-        (2, 1), (2, 2), (2, 3),
-        (4, 5), (5, 5), (6, 5),
-        (7, 7), (7, 8)
-    ]
+    if alternate:
+        obstacles = [
+            (0, 1), (1, 1), (2, 3),
+            (3, 5), (4, 5), (5, 5),
+            (7, 7), (7, 8)
+        ]
+
+        config_a=[(4, 2), (2, 6), (6, 4)]
+        config_b=[(4, 7), (1, 6), (8, 3)]
+    else:
+        obstacles = [
+            (2, 1), (2, 2), (2, 3),
+            (4, 5), (5, 5), (6, 5),
+            (7, 7), (7, 8)
+        ]
+        config_a=[(5, 3), (6, 3), (3, 7)]
+        config_b=[(7, 2), (2, 6), (4, 9)]
 
     for row, col in obstacles:
         env.add_obstacle(row, col)
 
-    env.set_hazards(
-        config_a=[(5, 3), (6, 3), (3, 7)],
-        config_b=[(7, 2), (2, 6), (4, 9)]
-    )
+    env.set_hazards(config_a, config_b)
 
     return env
 
-def run_qlearning():
-    env = create_environment()
+def train_qlearning(alternate=False, episodes=20000):
+    # Train and save the baseline policy.
+    env = create_environment(alternate)
+    agent = QLearningAgent(env, seed=42)
 
-    agent = QLearningAgent(env)
+    print(f"Training Q-learning for {episodes:,} episodes")
+    rewards, successes = agent.train(episodes=episodes, max_steps=MAX_STEPS)
 
-    # Train without rendering
-    rewards, successes = agent.train(
-        episodes=20000,
-        max_steps=200
+    agent.save(QTABLE_PATH_ALTERNATE if alternate else QTABLE_PATH)
+    print(f"Saved trained Q-table: {QTABLE_PATH}")
+
+    print("Close the training graph opens to watch the agent animation.")
+    plot_training(
+        rewards,
+        successes,
+        window=500,
+        save_path=TRAINING_PLOT_PATH,
+        show=True,
     )
+    print(f"Saved training graphs to: {TRAINING_PLOT_PATH}")
 
-    # Save the trained Q-table
-    agent.save()
+    return visualize_agent(agent, max_steps=MAX_STEPS, delay=0.3, show=True)
 
-    # Plot the learning progress
-    window = 500
-
-    success_rates = [
-        np.mean(successes[i:i + window])
-        for i in range(0, len(successes), window)
-    ]
-
-    plt.figure()
-    plt.plot(
-        np.arange(len(success_rates)) * window,
-        success_rates
-    )
-    plt.xlabel("Training episode")
-    plt.ylabel("Success rate")
-    plt.title("Q-Learning Training Progress")
-    plt.ylim(0, 1)
-    plt.grid(True)
-    plt.show()
-
-    # Reset before demonstrating the learned policy
-    env.reset()
-    env.render()
-
-    max_steps = 100
-
-    for _ in range(max_steps):
-        if not plt.fignum_exists(env.fig.number):
-            break
-
-        state = agent.get_state()
-        action = agent.choose_action(state, training=False)
-
-        _, reward, done = env.move_agent(action)
-
-        env.update_render()
-        plt.pause(0.3)
-
-        if done:
-            if env.agent_pos == env.goal:
-                print("Q-learning reached the goal!")
-            else:
-                print("Q-learning hit a hazard!")
-            break
+def load_qlearning(alternate=False):
+    # Load a saved table without training and animate its policy.
+    if alternate:
+        path=QTABLE_PATH_ALTERNATE 
     else:
-        print("Q-learning exceeded maximum steps.")
+        path=QTABLE_PATH
 
-    if plt.fignum_exists(env.fig.number):
-        plt.show(block=True)
+    path = Path(path).expanduser()
+    if not path.is_absolute():
+        path = PROJECT_DIR / path
+    if not path.is_file():
+        print(f"Q-table not found: {path}")
+        print("Train an agent first (option 2), or enter an existing .npy file.")
+        return None
 
-def run_astar(max_steps=MAX_STEPS, delay=0.3):
-    env = create_environment()
+    env = create_environment(alternate)
+    agent = QLearningAgent(env, seed=42)
+
+    try:
+        agent.load(path)
+    except (OSError, ValueError) as exc:
+        print(f"Could not load Q-table: {exc}")
+        return None
+
+    print(f"Loaded Q-table: {path}")
+    print("Playing the learned policy with exploration disabled; no training required.")
+
+    return visualize_agent(agent, max_steps=MAX_STEPS, delay=0.3, show=True)
+
+def run_astar(alternate=False, max_steps=MAX_STEPS, delay=0.3):
+    env = create_environment(alternate)
     env.reset()
     env.render()
 
@@ -160,8 +163,29 @@ def run_astar(max_steps=MAX_STEPS, delay=0.3):
         plt.show(block=True)
 
 def main():
-    #run_qlearning()
-    run_astar()
+    alternate=False
+    while True:
+        print(f"1. Switch environment (currently: {'alternate' if alternate else 'normal'})")
+        print("2. Run A* visualization")
+        print("3. Train and visualize Q-learning")
+        print("4. Load an existing Q-table and visualize")
+        print("5. Exit")
+        choice = input("Choose an option (1-5): ").strip()
+        try:
+            if choice == "1": # Switch environment
+                alternate = not alternate
+            elif choice == "2":
+                run_astar(alternate)
+            elif choice == "3":
+                train_qlearning(alternate)
+            elif choice == "4":
+                load_qlearning(alternate)
+            elif choice == "5":
+                print("Exiting...")
+                break
+        except KeyboardInterrupt:
+            print("\nOperation interrupted; returning to the menu.")
+
     
 
 if __name__ == "__main__":

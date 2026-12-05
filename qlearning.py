@@ -25,13 +25,7 @@ class QLearningAgent:
 
     def get_state(self):
         row, col = self.env.agent_pos
-
-        return (
-            row,
-            col,
-            self.env.active_hazard_config,
-            self.env.step_count % self.env.hazard_interval
-        )
+        return (row, col, self.env.active_hazard_config, self.env.step_count % self.env.hazard_interval)
 
     # Choose an action using epsilon-greedy selection
     def choose_action(self, state, training=True):
@@ -68,7 +62,6 @@ class QLearningAgent:
 
                 # Execute the action
                 _, reward, done = self.env.move_agent(action)
-
                 next_state = self.get_state()
 
                 # Update Q-table
@@ -87,12 +80,7 @@ class QLearningAgent:
 
             if (episode + 1) % 1000 == 0:
                 recent_success = np.mean(successes[-1000:])
-
-                print(
-                    f"Episode {episode + 1}/{episodes} | "
-                    f"Success rate: {recent_success:.1%} | "
-                    f"Epsilon: {self.epsilon:.3f}"
-                )
+                print(f"Episode {episode + 1}/{episodes} | Success rate: {recent_success:.1%} | Epsilon: {self.epsilon:.3f}")
 
         return rewards, successes
 
@@ -106,3 +94,73 @@ class QLearningAgent:
             raise ValueError("Q-table dimensions do not match environment")
 
         self.q_table = loaded
+
+
+def plot_training(rewards, successes, window=500, save_path=None, show=True):
+    # Plot rolling training success rates and rewards.
+    if len(rewards) != len(successes) or not rewards:
+        raise ValueError("rewards and successes must be nonempty and equal length")
+    
+    window = min(window, len(rewards))
+
+    if window < 1:
+        raise ValueError("window must be >= 1")
+
+    kernel = np.ones(window) / window
+    smooth_success = np.convolve(successes, kernel, mode="valid")
+    smooth_reward = np.convolve(rewards, kernel, mode="valid")
+    episode_numbers = np.arange(window, len(rewards) + 1)
+
+    fig, (ax_success, ax_reward) = plt.subplots(2, 1, figsize=(9, 7), sharex=True)
+    ax_success.plot(episode_numbers, smooth_success)
+    ax_success.set_ylabel("Success rate")
+    ax_success.set_ylim(0, 1.02)
+    ax_success.set_title(f"Q-learning training (rolling window = {window} episodes)")
+    ax_success.grid(alpha=0.3)
+
+    ax_reward.plot(episode_numbers, smooth_reward)
+    ax_reward.set_xlabel("Training episode")
+    ax_reward.set_ylabel("Average total reward")
+    ax_reward.grid(alpha=0.3)
+    fig.tight_layout()
+
+    if save_path:
+        fig.savefig(save_path, dpi=160, bbox_inches="tight")
+
+    if show:
+        plt.show()
+
+    return fig
+
+
+def visualize_agent(agent, max_steps=100, delay=0.3, show=True):
+    # Animate the learned greedy policy.
+    env = agent.env
+    env.reset()
+    env.render()
+
+    outcome = "step limit reached"
+
+    for step in range(max_steps):
+        if not plt.fignum_exists(env.fig.number):
+            outcome = "window closed"
+            break
+
+        state = agent.get_state()
+        action = agent.choose_action(state, training=False)
+        _, reward, done = env.move_agent(action)
+        env.update_render()
+
+        plt.pause(delay)
+        print(f"Step {step+1}: position={env.agent_pos}, action={action}, reward={reward}")
+
+        if done:
+            outcome = "goal reached" if env.agent_pos == env.goal else "hazard collision"
+            break
+
+    print(f"Q-learning result: {outcome}")
+
+    if show and plt.fignum_exists(env.fig.number):
+        plt.show(block=True)
+
+    return outcome

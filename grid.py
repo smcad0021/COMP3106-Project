@@ -145,7 +145,7 @@ class GridEnvironment:
             return self.fig
 
         cmap = ListedColormap(["white", "black", "red", "green", "gold", "royalblue"])
-        self.fig, self.ax = plt.subplots(figsize=(7, 6))
+        self.fig, self.ax = plt.subplots(figsize=(8, 8))
         self.img = self.ax.imshow(self.get_grid(), cmap=cmap, vmin=0, vmax=5)
         self.ax.set_xticks(np.arange(self.size))
         self.ax.set_yticks(np.arange(self.size))

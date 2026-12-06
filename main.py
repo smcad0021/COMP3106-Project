@@ -187,7 +187,7 @@ def main():
         print("4. Load an existing Q-table and visualize")
         print("5. Run A* vs Q-learning experiments")
         print("6. Exit")
-        choice = input("Choose an option (1-5): ").strip()
+        choice = input("Choose an option (1-6): ").strip()
         try:
             if choice == "1": # Switch environment
                 alternate = not alternate
